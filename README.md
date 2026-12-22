@@ -48,6 +48,7 @@ Types are generated from your Wrangler configuration and compatibility date. Reg
 ### Development
 
 Run the development server:
+
 ```bash
 npm run dev
 ```
@@ -88,6 +89,7 @@ npx wrangler secret put BOT_TOKEN
 ```
 
 Then deploy to Cloudflare Workers:
+
 ```bash
 npm run deploy
 ```
@@ -97,6 +99,7 @@ Wrangler bundles the TypeScript source during deployment and connects `BOT_DATA`
 ### Setting up the Webhook
 
 After deployment, set up the webhook for your bot:
+
 ```bash
 curl -X POST "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/setWebhook" \
      -H "Content-Type: application/json" \

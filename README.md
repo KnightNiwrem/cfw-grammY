@@ -161,10 +161,21 @@ This works even while `crons` is empty. It calls the real Telegram API with your
 
 ### Add, change, or remove a job
 
-1. Write an async function in `src/cron.ts` and add it to `jobs` under its cron expression.
+1. Write an async function in `src/cron.ts` and add it to `scheduledJobs` with a `name` for the logs and a `cron` expression.
 2. Add the identical expression, including spacing, to `crons` in `wrangler.toml`. `npm test` fails if a configured expression has no job.
 
-To run several tasks on one schedule, and use only one trigger, call them from a single job. To remove a job, delete it from both places.
+Several jobs can share a schedule while using only one Cron Trigger. Give them the same `cron`, and list that expression once in `wrangler.toml`:
+
+```ts
+export const scheduledJobs: ScheduledJob[] = [
+  { name: "daily-reminder", cron: "0 9 * * *", run: sendDailyReminder },
+  { name: "daily-cleanup", cron: "0 9 * * *", run: cleanUp },
+];
+```
+
+Jobs on the same schedule start together, in no guaranteed order. If one throws, the others still finish. They share the CPU and subrequest limits of a single run, though, so exceeding those can stop all of them. Put steps that depend on each other in one job.
+
+To remove a job, delete it from `scheduledJobs`. Remove its expression from `crons` too if no other job uses it.
 
 Jobs receive the same `env` as the webhook handler, so they can use `env.BOT_DATA`. Session keys in that namespace are chat IDs, so give a job's own keys a distinct prefix such as `cron:`. For Telegram calls, use grammY's `Api` as the example does: there is no incoming update, so a `Bot` and its extra `getMe` request are unnecessary.
 
@@ -173,7 +184,7 @@ Jobs receive the same `env` as the webhook handler, so they can use `env.BOT_DAT
 - **Time zone:** Schedules always use UTC and do not follow daylight saving time.
 - **Weekdays:** Cloudflare numbers them from `1` (Sunday) to `7` (Saturday), unlike standard cron. Prefer names, such as `0 9 * * mon-fri`.
 - **Deploys:** Each deploy replaces the Worker's triggers with the `crons` list, including any added in the dashboard. To disable all of them, deploy `crons = []`. Removing or commenting out the key leaves the deployed triggers running.
-- **Failures:** Do not rely on retries or alerts; a failed run is simply recorded. Errors thrown by a job mark the run as failed, so let them propagate or rethrow them. Await all work in the job.
+- **Failures:** Do not rely on retries or alerts; a failed run is simply recorded. When a job throws, the dispatcher logs its name and error, then marks the whole run as failed once all its jobs finish. Let errors propagate or rethrow them, and await all work in the job.
 - **Monitoring:** Check the Worker's Cron Events in the Cloudflare dashboard, or run `npx wrangler tail` for live logs. New Workers can take up to 30 minutes to show events. To keep logs, enable [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).
 
 | [Limit](https://developers.cloudflare.com/workers/platform/limits/) | Free       | Paid                                                                                |
@@ -183,7 +194,7 @@ Jobs receive the same `env` as the webhook handler, so they can use `env.BOT_DAT
 | Subrequests per run                                                 | 50         | 10,000 by default                                                                   |
 | Wall-clock time per run                                             | 15 minutes | 15 minutes                                                                          |
 
-Each Telegram API call is a subrequest, so a job that messages many chats can quickly reach the Free limit.
+Each Telegram API call is a subrequest, so jobs that message many chats can quickly reach the Free limit.
 
 ## Project Structure
 

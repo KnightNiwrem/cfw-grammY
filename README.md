@@ -173,7 +173,9 @@ This works even while `crons` is empty. It calls the real Telegram API with your
      name: "daily-cleanup",
      cron: "0 9 * * *",
      async run(controller, env) {
-       // Your code here
+       // Replace with your own work.
+       const ranAt = new Date(controller.scheduledTime).toISOString();
+       await env.BOT_DATA.put("cron:daily-cleanup:last-run", ranAt);
      },
    };
    ```

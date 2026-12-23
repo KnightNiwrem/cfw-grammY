@@ -118,7 +118,9 @@ The bot also echoes back any text messages sent to it.
 
 ## Building on the session template
 
-`SessionData` in `src/index.ts` defines your per-chat state. Extend it with fields your bot needs and provide their defaults in `lazySession({ initial: ... })`. In a handler, use `const session = await ctx.session`, then read or modify its fields. grammY loads and saves the data through `KvAdapter` and `env.BOT_DATA`; the default session key is the chat ID. Handlers that never access `ctx.session` perform no session reads or writes.
+`SessionData` in `src/index.ts` defines your per-chat state. Extend it with fields your bot needs and provide their defaults in `lazySession({ initial: ... })`. In a handler, use `const session = await ctx.session`, then read or modify its fields. grammY loads and saves the data through `KvAdapter` and `env.BOT_DATA`; each chat's session is stored under `session:<chatId>`. Handlers that never access `ctx.session` perform no session reads or writes.
+
+The `prefix` option in `lazySession` sets the `session:` part, which keeps sessions separate from other data in `BOT_DATA`. Choose it before launch: changing it later makes the bot start fresh sessions, because existing ones stay under their old keys.
 
 The `/language` command demonstrates a preference that survives separate webhook requests. It stores a preference only; add your own translation logic when building your bot.
 
@@ -177,7 +179,7 @@ Jobs on the same schedule start together, in no guaranteed order. If one throws,
 
 To remove a job, delete it from `scheduledJobs`. Remove its expression from `crons` too if no other job uses it.
 
-Jobs receive the same `env` as the webhook handler, so they can use `env.BOT_DATA`. Session keys in that namespace are chat IDs, so give a job's own keys a distinct prefix such as `cron:`. For Telegram calls, use grammY's `Api` as the example does: there is no incoming update, so a `Bot` and its extra `getMe` request are unnecessary.
+Jobs receive the same `env` as the webhook handler, so they can use `env.BOT_DATA`. Webhook sessions in that namespace use the `session:` prefix, so give a job's own keys a different one, such as `cron:`. For Telegram calls, use grammY's `Api` as the example does: there is no incoming update, so a `Bot` and its extra `getMe` request are unnecessary.
 
 ### Platform behavior
 

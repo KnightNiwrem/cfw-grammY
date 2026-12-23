@@ -21,6 +21,8 @@ export default {
       bot.use(
         lazySession({
           initial: (): SessionData => ({ language: "en" }),
+          // Keep sessions separate from other data in BOT_DATA.
+          prefix: "session:",
           storage: new KvAdapter<SessionData>(env.BOT_DATA),
         }),
       );

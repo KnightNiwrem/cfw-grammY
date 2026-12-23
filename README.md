@@ -9,6 +9,7 @@ A Telegram bot running on Cloudflare Workers using the grammY library.
 - 📦 TypeScript support with proper type definitions
 - 🔧 Easy configuration with Wrangler
 - 💾 Typed per-chat sessions backed by Cloudflare KV using [grammY's storage adapter](https://github.com/grammyjs/storages)
+- ⏰ Optional scheduled jobs using [Cloudflare Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
 
 ## Getting Started
 
@@ -69,7 +70,7 @@ npm test
 
 Run `npm run fmt` to apply formatting. GitHub Actions runs formatting, lint, type checks, and tests on pull requests and pushes to `main` or `master`, using the Node.js version in `.nvmrc`.
 
-`wrangler dev` uses local KV storage for the `BOT_DATA` binding, so you can develop before creating a remote namespace. Local data is kept under `.wrangler/` and is separate from production data. The tests use an in-memory KV mock to check session persistence and isolation between chats.
+`wrangler dev` uses local KV storage for the `BOT_DATA` binding, so you can develop before creating a remote namespace. Local data is kept under `.wrangler/` and is separate from production data. The webhook tests use an in-memory KV mock to check session persistence and isolation between chats.
 
 ### Deployment
 
@@ -123,13 +124,77 @@ The `/language` command demonstrates a preference that survives separate webhook
 
 KV is [eventually consistent](https://developers.cloudflare.com/kv/concepts/how-kv-works/) and [limits writes to the same key to once per second](https://developers.cloudflare.com/kv/platform/limits/). This scaffold suits low-frequency preferences; session updates are not atomic, so account for these limits when adding frequently changing or concurrent state.
 
+## Scheduled jobs
+
+The same Worker can run jobs on a schedule through its `scheduled` handler. Jobs live in `src/cron.ts`, separate from the webhook bot. **No schedule is active by default**, because Cron Triggers count towards an account-wide limit.
+
+### Enable the example
+
+The example sends a daily reminder to one chat at 09:00 UTC.
+
+1. Set the schedule in `wrangler.toml`:
+
+   ```toml
+   [triggers]
+   crons = ["0 9 * * *"]
+   ```
+
+2. Store the ID of the chat that should receive the reminder:
+
+   ```bash
+   npx wrangler secret put CRON_CHAT_ID
+   ```
+
+   In a private chat, the chat ID is the user's ID. The user must have started the bot first; for groups, add the bot to the group.
+
+3. Run `npm run deploy`. New and changed triggers can take up to 15 minutes to propagate, and runs due before then can be missed.
+
+### Test locally
+
+`wrangler dev` does not fire Cron Triggers automatically. Set `CRON_CHAT_ID` in `.dev.vars`, run `npm run dev`, then trigger a job yourself, writing each space in the expression as `+`:
+
+```bash
+curl "http://localhost:8787/cdn-cgi/local/scheduled?cron=0+9+*+*+*"
+```
+
+This works even while `crons` is empty. It calls the real Telegram API with your development bot. The response is `ok` or `exception`, and errors appear in the `wrangler dev` output. `npm test` covers the scheduled handler with mocked Telegram responses.
+
+### Add, change, or remove a job
+
+1. Write an async function in `src/cron.ts` and add it to `jobs` under its cron expression.
+2. Add the identical expression, including spacing, to `crons` in `wrangler.toml`. `npm test` fails if a configured expression has no job.
+
+To run several tasks on one schedule, and use only one trigger, call them from a single job. To remove a job, delete it from both places.
+
+Jobs receive the same `env` as the webhook handler, so they can use `env.BOT_DATA`. Session keys in that namespace are chat IDs, so give a job's own keys a distinct prefix such as `cron:`. For Telegram calls, use grammY's `Api` as the example does: there is no incoming update, so a `Bot` and its extra `getMe` request are unnecessary.
+
+### Platform behavior
+
+- **Time zone:** Schedules always use UTC and do not follow daylight saving time.
+- **Weekdays:** Cloudflare numbers them from `1` (Sunday) to `7` (Saturday), unlike standard cron. Prefer names, such as `0 9 * * mon-fri`.
+- **Deploys:** Each deploy replaces the Worker's triggers with the `crons` list, including any added in the dashboard. To disable all of them, deploy `crons = []`. Removing or commenting out the key leaves the deployed triggers running.
+- **Failures:** Do not rely on retries or alerts; a failed run is simply recorded. Errors thrown by a job mark the run as failed, so let them propagate or rethrow them. Await all work in the job.
+- **Monitoring:** Check the Worker's Cron Events in the Cloudflare dashboard, or run `npx wrangler tail` for live logs. New Workers can take up to 30 minutes to show events. To keep logs, enable [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).
+
+| [Limit](https://developers.cloudflare.com/workers/platform/limits/) | Free       | Paid                                                                                |
+| ------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------- |
+| Cron Triggers per account                                           | 5          | 1,000                                                                               |
+| CPU time per run                                                    | 10 ms      | 30 seconds by default, up to 5 minutes; 15 minutes for intervals of an hour or more |
+| Subrequests per run                                                 | 50         | 10,000 by default                                                                   |
+| Wall-clock time per run                                             | 15 minutes | 15 minutes                                                                          |
+
+Each Telegram API call is a subrequest, so a job that messages many chats can quickly reach the Free limit.
+
 ## Project Structure
 
 ```
 ├── src/
-│   └── index.ts          # Main worker entry point
+│   ├── index.ts          # Main worker entry point and webhook bot
+│   ├── cron.ts           # Scheduled jobs and dispatcher
+│   └── env.ts            # Worker bindings and secrets
 ├── test/
-│   └── worker.test.js    # Bundled Worker smoke test
+│   ├── cron.test.js      # Bundled Worker scheduled handler tests
+│   └── worker.test.js    # Bundled Worker webhook smoke test
 ├── .dev.vars.example    # Local secret configuration example
 ├── .nvmrc               # Recommended Node.js version
 ├── package.json          # Dependencies and scripts

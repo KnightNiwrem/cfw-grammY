@@ -4,6 +4,13 @@ compatibility_date = "2026-10-26"
 
 # Store BOT_TOKEN in .dev.vars locally and as a Worker secret in production.
 
+[triggers]
+# Cron Triggers are opt-in because Free accounts have only 5 across all Workers.
+# To enable the example job in src/cron.ts, use: crons = ["0 9 * * *"]
+# Schedules use UTC. Each deploy replaces the Worker's triggers with this list;
+# keep crons = [] to remove them all, as omitting it leaves old ones running.
+crons = []
+
 [[kv_namespaces]]
 binding = "BOT_DATA"
 # Replace with your own namespace ID before deploying (see README).

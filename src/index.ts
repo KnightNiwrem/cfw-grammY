@@ -1,6 +1,8 @@
 import { KvAdapter } from "@grammyjs/storage-cloudflare";
 import { Bot, lazySession, webhookCallback } from "grammy";
 import type { Context, LazySessionFlavor } from "grammy";
+import { runScheduledJob } from "./cron";
+import type { Env } from "./env";
 
 // Extend this interface with the per-chat state your bot needs.
 export interface SessionData {
@@ -8,11 +10,6 @@ export interface SessionData {
 }
 
 type BotContext = Context & LazySessionFlavor<SessionData>;
-
-export interface Env {
-  BOT_TOKEN: string;
-  BOT_DATA: KVNamespace;
-}
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -78,5 +75,10 @@ export default {
       console.error("Worker error:", error);
       return new Response("Internal Server Error", { status: 500 });
     }
+  },
+
+  // Let errors propagate so Cloudflare records the cron run as failed.
+  async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+    await runScheduledJob(controller, env);
   },
 } satisfies ExportedHandler<Env>;

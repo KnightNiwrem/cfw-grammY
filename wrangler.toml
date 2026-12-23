@@ -6,7 +6,7 @@ compatibility_date = "2026-10-26"
 
 [triggers]
 # Cron Triggers are opt-in because Free accounts have only 5 across all Workers.
-# To enable the example job in src/cron.ts, use: crons = ["0 9 * * *"]
+# To enable the example in src/cron/jobs/, use: crons = ["0 9 * * *"]
 # Schedules use UTC. Each deploy replaces the Worker's triggers with this list;
 # keep crons = [] to remove them all, as omitting it leaves old ones running.
 crons = []

@@ -128,7 +128,7 @@ KV is [eventually consistent](https://developers.cloudflare.com/kv/concepts/how-
 
 ## Scheduled jobs
 
-The same Worker can run jobs on a schedule through its `scheduled` handler. Jobs live in `src/cron.ts`, separate from the webhook bot. **No schedule is active by default**, because Cron Triggers count towards an account-wide limit.
+The same Worker can run jobs on a schedule through its `scheduled` handler. Each job has its own file in `src/cron/jobs/`, separate from the webhook bot. **No schedule is active by default**, because Cron Triggers count towards an account-wide limit.
 
 ### Enable the example
 
@@ -163,21 +163,39 @@ This works even while `crons` is empty. It calls the real Telegram API with your
 
 ### Add, change, or remove a job
 
-1. Write an async function in `src/cron.ts` and add it to `scheduledJobs` with a `name` for the logs and a `cron` expression.
-2. Add the identical expression, including spacing, to `crons` in `wrangler.toml`. `npm test` fails if a configured expression has no job.
+1. Create a file in `src/cron/jobs/` that exports the job, with a `name` for the logs and a `cron` expression:
 
-Several jobs can share a schedule while using only one Cron Trigger. Give them the same `cron`, and list that expression once in `wrangler.toml`:
+   ```ts
+   // src/cron/jobs/daily-cleanup.ts
+   import type { ScheduledJob } from "../dispatcher.ts";
 
-```ts
-export const scheduledJobs: ScheduledJob[] = [
-  { name: "daily-reminder", cron: "0 9 * * *", run: sendDailyReminder },
-  { name: "daily-cleanup", cron: "0 9 * * *", run: cleanUp },
-];
-```
+   export const dailyCleanup: ScheduledJob = {
+     name: "daily-cleanup",
+     cron: "0 9 * * *",
+     async run(controller, env) {
+       // Your code here
+     },
+   };
+   ```
+
+2. Add it to the list in `src/cron/registry.ts`:
+
+   ```ts
+   import { dailyCleanup } from "./jobs/daily-cleanup.ts";
+   import { dailyReminder } from "./jobs/daily-reminder.ts";
+
+   export const scheduledJobs: ScheduledJob[] = [dailyReminder, dailyCleanup];
+   ```
+
+3. Add the identical expression, including spacing, to `crons` in `wrangler.toml`. `npm test` fails if a configured expression has no job.
+
+Include the `.ts` extension when importing project files. The tests load these files directly in Node.js, which requires it.
+
+Several jobs can share a schedule while using only one Cron Trigger. Give them the same `cron`, as in the example above, and list that expression once in `wrangler.toml`.
 
 Jobs on the same schedule start together, in no guaranteed order. If one throws, the others still finish. They share the CPU and subrequest limits of a single run, though, so exceeding those can stop all of them. Put steps that depend on each other in one job.
 
-To remove a job, delete it from `scheduledJobs`. Remove its expression from `crons` too if no other job uses it.
+To remove a job, delete its file and its entry in `src/cron/registry.ts`. Remove its expression from `crons` too if no other job uses it. For the example job, also delete `test/daily-reminder.test.js`, and remove `CRON_CHAT_ID` from `src/env.ts` and `.dev.vars.example` if you no longer need it.
 
 Jobs receive the same `env` as the webhook handler, so they can use `env.BOT_DATA`. Webhook sessions in that namespace use the `session:` prefix, so give a job's own keys a different one, such as `cron:`. For Telegram calls, use grammY's `Api` as the example does: there is no incoming update, so a `Bot` and its extra `getMe` request are unnecessary.
 
@@ -203,10 +221,15 @@ Each Telegram API call is a subrequest, so jobs that message many chats can quic
 ```
 ├── src/
 │   ├── index.ts          # Main worker entry point and webhook bot
-│   ├── cron.ts           # Scheduled jobs and dispatcher
+│   ├── cron/
+│   │   ├── dispatcher.ts # Runs the jobs that match a schedule
+│   │   ├── registry.ts   # List of scheduled jobs
+│   │   └── jobs/         # One file per scheduled job
+│   │       └── daily-reminder.ts
 │   └── env.ts            # Worker bindings and secrets
 ├── test/
-│   ├── cron.test.js      # Bundled Worker scheduled handler tests
+│   ├── cron.test.js      # Scheduled job dispatcher and registry tests
+│   ├── daily-reminder.test.js # Example job tests
 │   └── worker.test.js    # Bundled Worker webhook smoke test
 ├── .dev.vars.example    # Local secret configuration example
 ├── .nvmrc               # Recommended Node.js version

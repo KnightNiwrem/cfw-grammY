@@ -180,9 +180,10 @@ This works even while `crons` is empty. It calls the real Telegram API with your
    };
    ```
 
-2. Add it to the list in `src/cron/registry.ts`:
+2. Import it in `src/cron/registry.ts` and add it to the list:
 
    ```ts
+   import type { ScheduledJob } from "./dispatcher.ts";
    import { dailyCleanup } from "./jobs/daily-cleanup.ts";
    import { dailyReminder } from "./jobs/daily-reminder.ts";
 
@@ -197,7 +198,7 @@ Several jobs can share a schedule while using only one Cron Trigger. Give them t
 
 Jobs on the same schedule start together, in no guaranteed order. If one throws, the others still finish. They share the CPU and subrequest limits of a single run, though, so exceeding those can stop all of them. Put steps that depend on each other in one job.
 
-To remove a job, delete its file and its entry in `src/cron/registry.ts`. Remove its expression from `crons` too if no other job uses it. For the example job, also delete `test/daily-reminder.test.js`, and remove `CRON_CHAT_ID` from `src/env.ts` and `.dev.vars.example` if you no longer need it.
+To remove a job, delete its file, then remove its import and list entry from `src/cron/registry.ts`. Remove its expression from `crons` too if no other job uses it. For the example job, also delete `test/daily-reminder.test.js`, and remove `CRON_CHAT_ID` from `src/env.ts` and `.dev.vars.example` if you no longer need it.
 
 Jobs receive the same `env` as the webhook handler, so they can use `env.BOT_DATA`. Webhook sessions in that namespace use the `session:` prefix, so give a job's own keys a different one, such as `cron:`. For Telegram calls, use grammY's `Api` as the example does: there is no incoming update, so a `Bot` and its extra `getMe` request are unnecessary.
 

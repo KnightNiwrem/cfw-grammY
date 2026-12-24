@@ -38,7 +38,7 @@ npm ci
 cp .dev.vars.example .dev.vars
 ```
 
-Edit `.dev.vars` and replace the placeholders with your Telegram bot token and a webhook secret of your choice. This file is ignored by Git. Use a separate bot for development to avoid interfering with your production webhook.
+Edit `.dev.vars` and fill in your Telegram bot token and a random `WEBHOOK_SECRET`, such as the output of `openssl rand -hex 32`. The bot refuses updates until the secret is set. This file is ignored by Git. Use a separate bot for development to avoid interfering with your production webhook.
 
 4. Generate Worker types for your editor:
 ```bash
@@ -271,7 +271,7 @@ Send `/remind 1m Test` to your development bot through your HTTPS tunnel. Withou
 ```bash
 curl "http://localhost:8787" \
   -H "Content-Type: application/json" \
-  -H "X-Telegram-Bot-Api-Secret-Token: your_webhook_secret_here" \
+  -H "X-Telegram-Bot-Api-Secret-Token: <YOUR_WEBHOOK_SECRET>" \
   -d '{
   "update_id": 1,
   "message": {

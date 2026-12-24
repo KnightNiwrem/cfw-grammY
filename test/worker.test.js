@@ -95,6 +95,7 @@ test("the bundled Worker handles commands and persists per-chat KV sessions", as
     }
   }
   assert.equal(replies.length, 9);
-  assert.deepEqual(JSON.parse(values.get("42")), { language: "de" });
-  assert.deepEqual(JSON.parse(values.get("99")), { language: "en" });
+  assert.deepEqual([...values.keys()].sort(), ["session:42", "session:99"]);
+  assert.deepEqual(JSON.parse(values.get("session:42")), { language: "de" });
+  assert.deepEqual(JSON.parse(values.get("session:99")), { language: "en" });
 });

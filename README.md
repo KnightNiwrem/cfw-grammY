@@ -100,13 +100,21 @@ Wrangler bundles the TypeScript source during deployment and connects `BOT_DATA`
 
 ### Setting up the Webhook
 
-After deployment, set up the webhook for your bot:
+Anyone who finds your Worker's URL can send it made-up updates, for example to cancel another chat's reminders. To accept only requests from Telegram, choose a random secret of up to 256 letters, digits, `_`, or `-`, such as the output of `openssl rand -hex 32`, and store it in the Worker:
+
+```bash
+npx wrangler secret put WEBHOOK_SECRET
+```
+
+Then set up the webhook for your bot with the same secret:
 
 ```bash
 curl -X POST "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/setWebhook" \
      -H "Content-Type: application/json" \
-     -d '{"url": "https://your-worker.your-subdomain.workers.dev"}'
+     -d '{"url": "https://your-worker.your-subdomain.workers.dev", "secret_token": "<YOUR_WEBHOOK_SECRET>"}'
 ```
+
+The secret is optional: without `WEBHOOK_SECRET`, the Worker accepts every request, and you can leave out `secret_token`. For a bot that is already running, call `setWebhook` with the secret before storing it in the Worker, so that no updates are rejected in between.
 
 ## Bot Commands
 
@@ -124,7 +132,7 @@ The bot also echoes back any text messages sent to it.
 
 ## Building on the session template
 
-`SessionData` in `src/index.ts` defines your per-chat state. Extend it with fields your bot needs and provide their defaults in `lazySession({ initial: ... })`. In a handler, use `const session = await ctx.session`, then read or modify its fields. grammY loads and saves the data through `KvAdapter` and `env.BOT_DATA`; each chat's session is stored under `session:<chatId>`. Handlers that never access `ctx.session` perform no session reads or writes.
+`SessionData` in `src/context.ts` defines your per-chat state. Extend it with fields your bot needs and provide their defaults in `lazySession({ initial: ... })` in `src/index.ts`. Command files can import `BotContext` from there to use the session, as `src/commands/reminders.ts` does. In a handler, use `const session = await ctx.session`, then read or modify its fields. grammY loads and saves the data through `KvAdapter` and `env.BOT_DATA`; each chat's session is stored under `session:<chatId>`. Handlers that never access `ctx.session` perform no session reads or writes.
 
 The `prefix` option in `lazySession` sets the `session:` part, which keeps sessions separate from other data in `BOT_DATA`. Choose it before launch: changing it later makes the bot start fresh sessions, because existing ones stay under their old keys.
 
@@ -229,7 +237,7 @@ Each Telegram API call is a subrequest, so jobs that message many chats can quic
 
 ## Ad-hoc jobs
 
-Ad-hoc jobs are created at runtime and run once at a chosen time. Each chat gets its own SQLite-backed [Durable Object](https://developers.cloudflare.com/durable-objects/), which stores the chat's pending jobs and sets an alarm for the earliest one. The included example lets users set reminders with `/remind`, `/reminders`, and `/cancel`. In a group, all members share the same reminders.
+Ad-hoc jobs are created at runtime and run once at a chosen time. Each chat gets its own SQLite-backed [Durable Object](https://developers.cloudflare.com/durable-objects/), which stores the chat's pending jobs and sets an alarm for the earliest one. The included example lets users set reminders with `/remind`, `/reminders`, and `/cancel`. In a group, all members share the same reminders. The commands are refused in channel direct messages, where separate private conversations share one chat ID.
 
 **No Durable Object is created by default.** Cloudflare ignores the `ChatScheduler` class until `wrangler.toml` declares it. Durable Objects work on the Workers Free plan.
 
@@ -271,7 +279,7 @@ curl "http://localhost:8787" -H "Content-Type: application/json" -d '{
 }'
 ```
 
-The replies and the reminder are sent through the real Telegram API. Change `update_id` for each new reminder, because a repeated one is treated as the same request.
+The replies and the reminder are sent through the real Telegram API. If you set `WEBHOOK_SECRET` in `.dev.vars`, also send it as an `X-Telegram-Bot-Api-Secret-Token` header. Change `update_id` for each new reminder, because a repeated one is treated as the same request.
 
 `npm test` covers scheduling, retries, and the reminder commands without Cloudflare, whether or not the binding is enabled. It replaces Durable Object storage with an in-memory SQLite database and preloads `test/support/cloudflare-workers.js`, because Node.js cannot import `cloudflare:workers`. To run one file after a build:
 
@@ -303,7 +311,7 @@ node --import ./test/support/cloudflare-workers.js --test test/scheduler.test.js
    };
    ```
 
-2. Import it in `src/scheduler/registry.ts` and add it to the list:
+2. Import it in `src/scheduler/registry.ts` and add it to the list. `npm test` fails if you forget:
 
    ```ts
    export const adHocJobs: AdHocJob[] = [reminder, closePoll];
@@ -313,7 +321,8 @@ node --import ./test/support/cloudflare-workers.js --test test/scheduler.test.js
 
    ```ts
    const scheduler = getChatScheduler(env, ctx.chat.id);
-   const result = await scheduler?.schedule(closePoll, {
+   if (!scheduler) return;
+   const result = await scheduler.schedule(closePoll, {
      runAt: Date.now() + 60 * 60 * 1000,
      payload: { chatId: ctx.chat.id, messageId: poll.message_id },
      key: `update:${ctx.update.update_id}`,
@@ -324,13 +333,13 @@ node --import ./test/support/cloudflare-workers.js --test test/scheduler.test.js
 
 You don't need to change `wrangler.toml` for new jobs.
 
-**Recurring jobs:** call `reschedule` from the job's context, for example `reschedule(scheduledTime + 24 * 60 * 60 * 1000)`. The job keeps its ID, so it can still be cancelled. Always pass a future time, or the job repeats immediately.
+**Recurring jobs:** call `reschedule` from the job's context, for example `reschedule(scheduledTime + 24 * 60 * 60 * 1000)`. The job keeps its ID, so it can still be cancelled. If that time has already passed, for example after an outage, the job runs again about a minute later, once for each interval it missed. To skip missed runs instead, calculate the next time from `Date.now()`.
 
 **Changing a job:** pending jobs outlive deploys. Keep the `type` the same, and make sure `run` still accepts payloads saved by earlier versions.
 
-**Removing a job:** delete its file and its registry entry. Pending jobs of that type fail, are retried for about an hour, and are then dropped with a log entry.
+**Removing a job:** delete its file, then remove its import and list entry from `src/scheduler/registry.ts`. Pending jobs of that type fail, are retried for about an hour, and are then dropped with a log entry.
 
-**Removing the reminder example:** delete `src/commands/reminders.ts`, `src/scheduler/jobs/reminder.ts`, and `test/reminders.test.js`. Then remove `reminder` from `src/scheduler/registry.ts`, and `reminderCommands`, `reminderHelp`, and `optionalHelp` from `src/index.ts`.
+**Removing the reminder example:** delete `src/commands/reminders.ts`, `src/scheduler/jobs/reminder.ts`, and `test/reminders.test.js`. Then remove `reminder` and its import from `src/scheduler/registry.ts`. In `src/index.ts`, remove `optionalHelp` and every use of `reminderCommands` and `reminderHelp`, including their import.
 
 ### Disable ad-hoc jobs
 
@@ -372,6 +381,7 @@ One reminder writes roughly 10 rows from creation to delivery, because index and
 ```
 ├── src/
 │   ├── index.ts          # Main worker entry point and webhook bot
+│   ├── context.ts        # Session data and bot context types
 │   ├── commands/
 │   │   └── reminders.ts  # Example commands that schedule ad-hoc jobs
 │   ├── cron/

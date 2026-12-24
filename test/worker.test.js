@@ -99,3 +99,40 @@ test("the bundled Worker handles commands and persists per-chat KV sessions", as
   assert.deepEqual(JSON.parse(values.get("session:42")), { language: "de" });
   assert.deepEqual(JSON.parse(values.get("session:99")), { language: "en" });
 });
+
+test("updates without the configured webhook secret are rejected", async (t) => {
+  let replies = 0;
+  t.mock.method(globalThis, "fetch", async (input) => {
+    if (String(input).endsWith("/sendMessage")) replies++;
+    return Response.json({ ok: true, result: botInfo });
+  });
+  const message = {
+    message_id: 1,
+    date: 0,
+    chat: { id: 42, type: "private" },
+    text: "Hello",
+  };
+  const send = async (WEBHOOK_SECRET, header) => {
+    const response = await worker.fetch(
+      new Request("https://worker.example/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(header && { "X-Telegram-Bot-Api-Secret-Token": header }),
+        },
+        body: JSON.stringify({ update_id: 1, message }),
+      }),
+      { BOT_TOKEN: "123456:test-token", BOT_DATA: {}, WEBHOOK_SECRET },
+    );
+    return response.status;
+  };
+
+  assert.equal(await send("secret"), 401);
+  assert.equal(await send("secret", "wrong"), 401);
+  assert.equal(replies, 0);
+  assert.equal(await send("secret", "secret"), 200);
+  // The secret is optional, and a blank one counts as unset.
+  assert.equal(await send(undefined), 200);
+  assert.equal(await send(""), 200);
+  assert.equal(replies, 3);
+});

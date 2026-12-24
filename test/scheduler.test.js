@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { globSync } from "node:fs";
+import { basename } from "node:path";
 import { test } from "node:test";
 import { GrammyError, HttpError } from "grammy";
 import { unstable_readConfig } from "wrangler";
@@ -190,6 +192,8 @@ test("a job that crashes the invocation cannot strand or starve others", async (
     {
       type: "crash",
       run() {
+        // The claim must survive a crash in the job's very first statement.
+        assert.equal(namespace.hasUnsavedWrites(NAME), false);
         crashes++;
         return never;
       },
@@ -276,6 +280,32 @@ test("a job can reschedule itself until it is cancelled", async (t) => {
   assert.equal(alarmTime(), null);
 });
 
+test("rescheduling to a time that has passed does not cause a busy loop", async (t) => {
+  let runs = 0;
+  const job = {
+    type: "daily",
+    async run(_payload, { scheduledTime, reschedule }) {
+      runs++;
+      reschedule(scheduledTime + DAY_MS);
+    },
+  };
+  const { stub, schedule, alarmTime, fireNext } = setup(t, [job]);
+  const runAt = Date.now() + 1000;
+  await schedule("daily", runAt);
+
+  // Two and a half days late, as after an outage.
+  t.mock.timers.setTime(runAt + 2.5 * DAY_MS);
+  await fireNext();
+  assert.equal(runs, 1);
+  assert.equal(alarmTime(), Date.now() + 60_000);
+  await fireNext();
+  await fireNext();
+  assert.equal(runs, 3);
+  // Back on the original schedule, at the same time of day.
+  assert.equal(alarmTime(), runAt + 3 * DAY_MS);
+  assert.equal((await stub.list("daily"))[0].runAt, runAt + 3 * DAY_MS);
+});
+
 test("jobs scheduled while an alarm is running are not lost", async (t) => {
   const job = {
     type: "job",
@@ -351,6 +381,19 @@ test("Telegram errors are classified and rate limits respected", () => {
     retryDelay(3, telegramError(429, { retry_after: 1 })),
     retryDelay(3),
   );
+});
+
+test("every job in src/scheduler/jobs/ is registered", async () => {
+  for (const file of globSync("src/scheduler/jobs/*.ts")) {
+    const module = await import(`../src/scheduler/jobs/${basename(file)}`);
+    for (const [name, value] of Object.entries(module)) {
+      const isJob = value?.type && typeof value.run === "function";
+      assert.ok(
+        !isJob || adHocJobs.includes(value),
+        `Add ${name} from ${file} to src/scheduler/registry.ts`,
+      );
+    }
+  }
 });
 
 test("registered ad-hoc jobs have unique types", () => {

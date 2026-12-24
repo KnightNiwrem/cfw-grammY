@@ -3,10 +3,13 @@ import { DatabaseSync } from "node:sqlite";
 // An in-memory stand-in for the Durable Object storage that src/scheduler/ uses.
 class FakeStorage {
   scheduledAlarm = null;
+  // Whether a crash right now could undo a write.
+  hasUnsavedWrites = false;
   #database = new DatabaseSync(":memory:");
 
   sql = {
     exec: (query, ...bindings) => {
+      if (!/^\s*SELECT/.test(query)) this.hasUnsavedWrites = true;
       // Like Cloudflare, allow several statements when there are no bindings.
       if (bindings.length === 0 && /;\s*\S/.test(query)) {
         this.#database.exec(query);
@@ -20,11 +23,17 @@ class FakeStorage {
     return this.scheduledAlarm;
   }
 
+  async sync() {
+    this.hasUnsavedWrites = false;
+  }
+
   async setAlarm(time) {
+    this.hasUnsavedWrites = true;
     this.scheduledAlarm = Number(time);
   }
 
   async deleteAlarm() {
+    this.hasUnsavedWrites = true;
     this.scheduledAlarm = null;
   }
 }
@@ -52,14 +61,18 @@ export class FakeNamespace {
 
   // Calls go through structuredClone, as RPC only accepts cloneable values.
   getByName(name) {
-    const { instance } = this.#get(name);
     return new Proxy(
       {},
       {
         get:
           (_, method) =>
-          async (...args) =>
-            structuredClone(await instance[method](...structuredClone(args))),
+          async (...args) => {
+            // Look this up per call: a stub outlives the evicted instance.
+            const { instance } = this.#get(name);
+            return structuredClone(
+              await instance[method](...structuredClone(args)),
+            );
+          },
       },
     );
   }
@@ -70,6 +83,10 @@ export class FakeNamespace {
 
   alarmTime(name) {
     return this.#get(name).storage.scheduledAlarm;
+  }
+
+  hasUnsavedWrites(name) {
+    return this.#get(name).storage.hasUnsavedWrites;
   }
 
   // Drops the instance but keeps its storage, like an eviction or a deploy.

@@ -10,6 +10,8 @@ export const MAX_JOBS_PER_ALARM = 10;
 // When to try again if an alarm run dies without reaching its end. Alarm runs
 // never overlap, so a run may safely take longer than this.
 const CRASH_RECOVERY_DELAY_MS = 10_000;
+// Slows down a job that reschedules itself to a time that has already passed.
+const OVERDUE_RESCHEDULE_DELAY_MS = 60_000;
 
 export interface ScheduleRequest {
   type: string;
@@ -149,6 +151,9 @@ export abstract class AlarmScheduler extends DurableObject<Env> {
     for (let count = 0; count < MAX_JOBS_PER_ALARM; count++) {
       const row = this.claimNextDueJob();
       if (!row) break;
+      // Without this, the claim would only be saved once the job first waits for
+      // something, and a crash before that would undo it.
+      await this.ctx.storage.sync();
       await this.runJob(row);
     }
 
@@ -229,11 +234,12 @@ export abstract class AlarmScheduler extends DurableObject<Env> {
     if (runAgainAt === undefined) {
       sql.exec("DELETE FROM jobs WHERE id = ?", row.id);
     } else {
+      const now = Date.now();
       sql.exec(
         `UPDATE jobs SET run_at = ?, next_attempt_at = ?, attempts = 0
          WHERE id = ?`,
         runAgainAt,
-        runAgainAt,
+        runAgainAt > now ? runAgainAt : now + OVERDUE_RESCHEDULE_DELAY_MS,
         row.id,
       );
     }

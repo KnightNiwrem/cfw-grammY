@@ -1,20 +1,13 @@
 import { KvAdapter } from "@grammyjs/storage-cloudflare";
 import { Bot, lazySession, webhookCallback } from "grammy";
-import type { Context, LazySessionFlavor } from "grammy";
 import { reminderCommands, reminderHelp } from "./commands/reminders.ts";
+import type { BotContext, SessionData } from "./context.ts";
 import { runScheduledJobs } from "./cron/dispatcher.ts";
 import { scheduledJobs } from "./cron/registry.ts";
 import type { Env } from "./env.ts";
 
 // Cloudflare ignores this class until wrangler.toml declares it (see README).
 export { ChatScheduler } from "./scheduler/chat-scheduler.ts";
-
-// Extend this interface with the per-chat state your bot needs.
-export interface SessionData {
-  language: string;
-}
-
-type BotContext = Context & LazySessionFlavor<SessionData>;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -82,7 +75,10 @@ export default {
       });
 
       // Create webhook callback for Cloudflare Workers
-      const handleUpdate = webhookCallback(bot, "cloudflare-mod");
+      const handleUpdate = webhookCallback(bot, "cloudflare-mod", {
+        // Reject requests that don't come from Telegram, if a secret is set.
+        secretToken: env.WEBHOOK_SECRET || undefined,
+      });
 
       // Handle the request
       return await handleUpdate(request);

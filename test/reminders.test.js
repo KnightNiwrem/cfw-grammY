@@ -133,6 +133,18 @@ test("invalid reminder commands are rejected without scheduling", async (t) => {
   assert.equal(namespace.alarmTime("42"), null);
 });
 
+test("reminders are refused where private conversations share a chat ID", async (t) => {
+  const { namespace, send } = setup(t);
+  for (const command of ["/remind 10m Tea", "/reminders", "/cancel 1"]) {
+    const { reply } = await send(command, {
+      chatId: -100,
+      direct_messages_topic: { topic_id: 8 },
+    });
+    assert.match(reply, /not available in channel direct messages/);
+  }
+  assert.deepEqual(namespace.names(), []);
+});
+
 test("an update that Telegram repeats creates only one reminder", async (t) => {
   const { errors, send } = setup(t);
   errors.push({ error_code: 500 });

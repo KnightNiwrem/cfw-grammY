@@ -1,5 +1,5 @@
 import { Composer } from "grammy";
-import type { Context } from "grammy";
+import type { BotContext } from "../context.ts";
 import type { Env } from "../env.ts";
 import { getChatScheduler } from "../scheduler/chat-scheduler.ts";
 import { reminder } from "../scheduler/jobs/reminder.ts";
@@ -45,8 +45,16 @@ function preview(text: string): string {
 }
 
 // Reminders belong to the chat: in a group, every member can see and cancel them.
-export function reminderCommands(env: Env): Composer<Context> {
-  const composer = new Composer();
+export function reminderCommands(env: Env): Composer<BotContext> {
+  const composer = new Composer<BotContext>();
+
+  // Channel direct messages share one chat ID between separate private
+  // conversations, so reminders there would be visible to other people.
+  composer.command(["remind", "reminders", "cancel"], (ctx, next) =>
+    ctx.msg.direct_messages_topic
+      ? ctx.reply("Reminders are not available in channel direct messages.")
+      : next(),
+  );
 
   composer.command("remind", async (ctx) => {
     const scheduler = getChatScheduler(env, ctx.chat.id);
@@ -75,7 +83,8 @@ export function reminderCommands(env: Env): Composer<Context> {
         text: parsed.text,
       },
       // Telegram repeats an update if the webhook fails, for example when the
-      // reply below does. The key prevents a second reminder.
+      // reply below does. While this reminder is pending, the key prevents a
+      // second one.
       key: `update:${ctx.update.update_id}`,
     });
     if (!result.ok) {

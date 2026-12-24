@@ -10,7 +10,8 @@ export interface JobContext {
   // Starts at 1 and increases with each retry.
   attempt: number;
   // Keeps the job and runs it again at the given time instead of completing it.
-  // Only takes effect if this run succeeds and the job was not cancelled.
+  // Only takes effect if this run succeeds and the job was not cancelled. If the
+  // time has already passed, the job runs about a minute later.
   reschedule: (runAt: number) => void;
 }
 

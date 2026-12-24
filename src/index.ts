@@ -1,9 +1,13 @@
 import { KvAdapter } from "@grammyjs/storage-cloudflare";
 import { Bot, lazySession, webhookCallback } from "grammy";
 import type { Context, LazySessionFlavor } from "grammy";
+import { reminderCommands, reminderHelp } from "./commands/reminders.ts";
 import { runScheduledJobs } from "./cron/dispatcher.ts";
 import { scheduledJobs } from "./cron/registry.ts";
 import type { Env } from "./env.ts";
+
+// Cloudflare ignores this class until wrangler.toml declares it (see README).
+export { ChatScheduler } from "./scheduler/chat-scheduler.ts";
 
 // Extend this interface with the per-chat state your bot needs.
 export interface SessionData {
@@ -28,6 +32,9 @@ export default {
         }),
       );
 
+      // Only advertise reminders when their Durable Object is enabled.
+      const optionalHelp = env.CHAT_SCHEDULER ? `\n${reminderHelp}` : "";
+
       // Set up basic bot commands
       bot.command("start", async (ctx) => {
         await ctx.reply(
@@ -36,7 +43,8 @@ export default {
             "/start - Show this message\n" +
             "/ping - Ping the bot\n" +
             "/help - Show help information\n" +
-            "/language [code] - View or set the chat's language preference",
+            "/language [code] - View or set the chat's language preference" +
+            optionalHelp,
         );
       });
 
@@ -51,7 +59,8 @@ export default {
             "/start - Welcome message\n" +
             "/ping - Test if the bot is responsive\n" +
             "/help - This help message\n" +
-            "/language [code] - View or set the chat's language preference",
+            "/language [code] - View or set the chat's language preference" +
+            optionalHelp,
         );
       });
 
@@ -62,6 +71,9 @@ export default {
         if (language) session.language = language;
         await ctx.reply(`Language preference: ${session.language}`);
       });
+
+      // Example of ad-hoc scheduled jobs using a Durable Object.
+      bot.use(reminderCommands(env));
 
       // Handle any text message
       bot.on("message:text", async (ctx) => {

@@ -15,3 +15,14 @@ crons = []
 binding = "BOT_DATA"
 # Replace with your own namespace ID before deploying (see README).
 id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# Ad-hoc scheduled jobs in src/scheduler/ are opt-in because they create a
+# Durable Object namespace on deploy. To enable them, uncomment all six lines.
+# Once deployed, follow the README to disable them: commenting these lines out
+# again is not enough.
+# [[durable_objects.bindings]]
+# name = "CHAT_SCHEDULER"
+# class_name = "ChatScheduler"
+# [exports.ChatScheduler]
+# type = "durable-object"
+# storage = "sqlite"

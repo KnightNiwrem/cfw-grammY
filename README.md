@@ -114,7 +114,7 @@ curl -X POST "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/setWebhook" \
      -d '{"url": "https://your-worker.your-subdomain.workers.dev", "secret_token": "<YOUR_WEBHOOK_SECRET>"}'
 ```
 
-The secret is optional: without `WEBHOOK_SECRET`, the Worker accepts every request, and you can leave out `secret_token`. For a bot that is already running, call `setWebhook` with the secret before storing it in the Worker, so that no updates are rejected in between.
+The secret is optional: without `WEBHOOK_SECRET`, the Worker accepts every request, and you can leave out `secret_token`. If the bot is already running without a secret, call `setWebhook` with the secret before storing it in the Worker, so that no updates are rejected in between.
 
 ## Bot Commands
 
@@ -132,7 +132,7 @@ The bot also echoes back any text messages sent to it.
 
 ## Building on the session template
 
-`SessionData` in `src/context.ts` defines your per-chat state. Extend it with fields your bot needs and provide their defaults in `lazySession({ initial: ... })` in `src/index.ts`. Command files can import `BotContext` from there to use the session, as `src/commands/reminders.ts` does. In a handler, use `const session = await ctx.session`, then read or modify its fields. grammY loads and saves the data through `KvAdapter` and `env.BOT_DATA`; each chat's session is stored under `session:<chatId>`. Handlers that never access `ctx.session` perform no session reads or writes.
+`SessionData` in `src/context.ts` defines your per-chat state. Extend it with fields your bot needs and provide their defaults in `lazySession({ initial: ... })` in `src/index.ts`. To use the session in a command file, type its composer with `BotContext` from `src/context.ts`, as in `src/commands/reminders.ts`. In a handler, use `const session = await ctx.session`, then read or modify its fields. grammY loads and saves the data through `KvAdapter` and `env.BOT_DATA`; each chat's session is stored under `session:<chatId>`. Handlers that never access `ctx.session` perform no session reads or writes.
 
 The `prefix` option in `lazySession` sets the `session:` part, which keeps sessions separate from other data in `BOT_DATA`. Choose it before launch: changing it later makes the bot start fresh sessions, because existing ones stay under their old keys.
 

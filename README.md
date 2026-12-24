@@ -250,7 +250,7 @@ Ad-hoc jobs are created at runtime and run once at a chosen time. Each chat gets
 
 The binding is declared as optional in `src/env.ts`, so the code compiles whether or not it is enabled. `npm run cf-typegen` includes it in the generated types once you uncomment it.
 
-This uses Wrangler's declarative [`exports`](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/) setting, which cannot be combined with the older `[[migrations]]`. If your Worker already has Durable Objects under `[[migrations]]`, either move them to `exports` or add `ChatScheduler` to a new migration's `new_sqlite_classes` instead. While `exports` declares a Durable Object, `wrangler versions upload` fails, so publish with `wrangler deploy`.
+This uses Wrangler's declarative [`exports`](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/) setting, which cannot be combined with the older `[[migrations]]`. If your Worker already has Durable Objects under `[[migrations]]`, [move them to `exports`](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/#migrate-from-the-legacy-migrations-flow) first, which cannot be undone. While `exports` declares a Durable Object, `wrangler versions upload` fails, so publish with `wrangler deploy`.
 
 ### Test locally
 

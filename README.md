@@ -33,12 +33,12 @@ cd cfw-grammY
 npm ci
 ```
 
-3. Configure your local bot token:
+3. Configure your local secrets:
 ```bash
 cp .dev.vars.example .dev.vars
 ```
 
-Edit `.dev.vars` and replace the placeholder with your Telegram bot token. This file is ignored by Git. Use a separate bot for development to avoid interfering with your production webhook.
+Edit `.dev.vars` and replace the placeholders with your Telegram bot token and a webhook secret of your choice. This file is ignored by Git. Use a separate bot for development to avoid interfering with your production webhook.
 
 4. Generate Worker types for your editor:
 ```bash
@@ -55,7 +55,7 @@ Run the development server:
 npm run dev
 ```
 
-Wrangler builds directly from `src/index.ts`, so no separate build is needed. The local endpoint is `http://localhost:8787`. Telegram requires a publicly reachable HTTPS webhook; use an HTTPS tunnel to forward requests to your local endpoint when testing with Telegram.
+Wrangler builds directly from `src/index.ts`, so no separate build is needed. The local endpoint is `http://localhost:8787`. Telegram requires a publicly reachable HTTPS webhook; use an HTTPS tunnel to forward requests to your local endpoint when testing with Telegram, and [set up the webhook](#setting-up-the-webhook) with the tunnel's URL and the `WEBHOOK_SECRET` from `.dev.vars`.
 
 Run the project checks or create a deployment bundle without publishing it:
 
@@ -90,6 +90,14 @@ Store your production bot token as a secret:
 npx wrangler secret put BOT_TOKEN
 ```
 
+Choose a random webhook secret of up to 256 letters, digits, `_`, or `-`, such as the output of `openssl rand -hex 32`, and store it too:
+
+```bash
+npx wrangler secret put WEBHOOK_SECRET
+```
+
+Telegram sends this secret with every update. The Worker requires it, because anyone who finds its URL could otherwise send made-up updates, for example to cancel another chat's reminders. While `WEBHOOK_SECRET` is not set, the Worker answers every update with an error.
+
 Then deploy to Cloudflare Workers:
 
 ```bash
@@ -100,13 +108,7 @@ Wrangler bundles the TypeScript source during deployment and connects `BOT_DATA`
 
 ### Setting up the Webhook
 
-Anyone who finds your Worker's URL can send it made-up updates, for example to cancel another chat's reminders. To accept only requests from Telegram, choose a random secret of up to 256 letters, digits, `_`, or `-`, such as the output of `openssl rand -hex 32`, and store it in the Worker:
-
-```bash
-npx wrangler secret put WEBHOOK_SECRET
-```
-
-Then set up the webhook for your bot with the same secret:
+After deployment, set up the webhook for your bot with the same secret:
 
 ```bash
 curl -X POST "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/setWebhook" \
@@ -114,7 +116,7 @@ curl -X POST "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/setWebhook" \
      -d '{"url": "https://your-worker.your-subdomain.workers.dev", "secret_token": "<YOUR_WEBHOOK_SECRET>"}'
 ```
 
-The secret is optional: without `WEBHOOK_SECRET`, the Worker accepts every request, and you can leave out `secret_token`. If the bot is already running without a secret, call `setWebhook` with the secret before storing it in the Worker, so that no updates are rejected in between.
+If you are updating a bot that was deployed before `WEBHOOK_SECRET` was required, store the secret and run this command before you deploy the new version, so that no updates are refused in between.
 
 ## Bot Commands
 
@@ -264,10 +266,13 @@ This uses Wrangler's declarative [`exports`](https://developers.cloudflare.com/d
 
 Uncomment the same lines and run `npm run dev`. Nothing is created in your Cloudflare account. Unlike Cron Triggers, alarms fire on their own in `wrangler dev`, and pending jobs are kept under `.wrangler/` between restarts.
 
-Send `/remind 1m Test` to your development bot through your HTTPS tunnel. Without a tunnel, post an update yourself, using the ID of a chat that has started the bot:
+Send `/remind 1m Test` to your development bot through your HTTPS tunnel. Without a tunnel, post an update yourself, using the `WEBHOOK_SECRET` from `.dev.vars` and the ID of a chat that has started the bot:
 
 ```bash
-curl "http://localhost:8787" -H "Content-Type: application/json" -d '{
+curl "http://localhost:8787" \
+  -H "Content-Type: application/json" \
+  -H "X-Telegram-Bot-Api-Secret-Token: your_webhook_secret_here" \
+  -d '{
   "update_id": 1,
   "message": {
     "message_id": 1,
@@ -279,7 +284,7 @@ curl "http://localhost:8787" -H "Content-Type: application/json" -d '{
 }'
 ```
 
-The replies and the reminder are sent through the real Telegram API. If you set `WEBHOOK_SECRET` in `.dev.vars`, also send it as an `X-Telegram-Bot-Api-Secret-Token` header. Change `update_id` for each new reminder, because a repeated one is treated as the same request.
+The replies and the reminder are sent through the real Telegram API. Change `update_id` for each new reminder, because a repeated one is treated as the same request.
 
 `npm test` covers scheduling, retries, and the reminder commands without Cloudflare, whether or not the binding is enabled. It replaces Durable Object storage with an in-memory SQLite database and preloads `test/support/cloudflare-workers.js`, because Node.js cannot import `cloudflare:workers`. To run one file after a build:
 

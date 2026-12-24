@@ -12,6 +12,11 @@ export { ChatScheduler } from "./scheduler/chat-scheduler.ts";
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
+      // Without a secret, grammY would accept updates from anyone.
+      if (!env.WEBHOOK_SECRET) {
+        throw new Error("WEBHOOK_SECRET must be set to receive updates");
+      }
+
       // Initialize the bot with the token from environment variables
       const bot = new Bot<BotContext>(env.BOT_TOKEN);
 
@@ -76,8 +81,7 @@ export default {
 
       // Create webhook callback for Cloudflare Workers
       const handleUpdate = webhookCallback(bot, "cloudflare-mod", {
-        // Reject requests that don't come from Telegram, if a secret is set.
-        secretToken: env.WEBHOOK_SECRET || undefined,
+        secretToken: env.WEBHOOK_SECRET,
       });
 
       // Handle the request

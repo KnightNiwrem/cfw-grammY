@@ -31,7 +31,11 @@ function setup(t, { enabled = true } = {}) {
     );
   });
 
-  const env = { BOT_TOKEN: "123456:test-token", BOT_DATA: {} };
+  const env = {
+    BOT_TOKEN: "123456:test-token",
+    WEBHOOK_SECRET: "test-secret",
+    BOT_DATA: {},
+  };
   const namespace = new FakeNamespace(ChatScheduler, env);
   if (enabled) env.CHAT_SCHEDULER = namespace;
 
@@ -57,7 +61,10 @@ function setup(t, { enabled = true } = {}) {
       const response = await worker.fetch(
         new Request("https://worker.example/", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Telegram-Bot-Api-Secret-Token": env.WEBHOOK_SECRET,
+          },
           body: JSON.stringify({ update_id: lastUpdateId, message }),
         }),
         env,

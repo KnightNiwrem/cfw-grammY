@@ -78,10 +78,17 @@ test("the bundled Worker handles commands and persists per-chat KV sessions", as
     const response = await worker.fetch(
       new Request("https://worker.example/", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Telegram-Bot-Api-Secret-Token": "test-secret",
+        },
         body: JSON.stringify({ update_id: ++updateId, message }),
       }),
-      { BOT_TOKEN: "123456:test-token", BOT_DATA: kv },
+      {
+        BOT_TOKEN: "123456:test-token",
+        WEBHOOK_SECRET: "test-secret",
+        BOT_DATA: kv,
+      },
     );
 
     assert.equal(response.status, 200);
@@ -100,7 +107,8 @@ test("the bundled Worker handles commands and persists per-chat KV sessions", as
   assert.deepEqual(JSON.parse(values.get("session:99")), { language: "en" });
 });
 
-test("updates without the configured webhook secret are rejected", async (t) => {
+test("only updates with the configured webhook secret are handled", async (t) => {
+  const log = t.mock.method(console, "error", () => {});
   let replies = 0;
   t.mock.method(globalThis, "fetch", async (input) => {
     if (String(input).endsWith("/sendMessage")) replies++;
@@ -130,9 +138,14 @@ test("updates without the configured webhook secret are rejected", async (t) => 
   assert.equal(await send("secret"), 401);
   assert.equal(await send("secret", "wrong"), 401);
   assert.equal(replies, 0);
+  // A Worker without a secret must refuse updates rather than accept them all.
+  for (const missing of [undefined, ""]) {
+    assert.equal(await send(missing), 500);
+    assert.equal(await send(missing, "secret"), 500);
+    assert.match(String(log.mock.calls.at(-1).arguments[1]), /WEBHOOK_SECRET/);
+  }
+  assert.equal(replies, 0);
+
   assert.equal(await send("secret", "secret"), 200);
-  // The secret is optional, and a blank one counts as unset.
-  assert.equal(await send(undefined), 200);
-  assert.equal(await send(""), 200);
-  assert.equal(replies, 3);
+  assert.equal(replies, 1);
 });

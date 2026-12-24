@@ -2,7 +2,8 @@ name = "cfw-grammy"
 main = "src/index.ts"
 compatibility_date = "2026-10-26"
 
-# Store BOT_TOKEN in .dev.vars locally and as a Worker secret in production.
+# Store BOT_TOKEN and WEBHOOK_SECRET in .dev.vars locally and as Worker secrets
+# in production.
 
 [triggers]
 # Cron Triggers are opt-in because Free accounts have only 5 across all Workers.

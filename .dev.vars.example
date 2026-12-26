@@ -1,4 +1,6 @@
-# Copy this file to .dev.vars and add your actual bot token
+# Copy this file to .dev.vars and fill in the bot token and webhook secret
 BOT_TOKEN=your_telegram_bot_token_here
+# Required: choose a random value and give setWebhook the same secret_token (see README)
+WEBHOOK_SECRET=
 # Optional: chat that receives the example scheduled reminder (see README)
 CRON_CHAT_ID=

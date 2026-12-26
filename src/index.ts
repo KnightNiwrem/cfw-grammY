@@ -1,20 +1,22 @@
 import { KvAdapter } from "@grammyjs/storage-cloudflare";
 import { Bot, lazySession, webhookCallback } from "grammy";
-import type { Context, LazySessionFlavor } from "grammy";
+import { reminderCommands, reminderHelp } from "./commands/reminders.ts";
+import type { BotContext, SessionData } from "./context.ts";
 import { runScheduledJobs } from "./cron/dispatcher.ts";
 import { scheduledJobs } from "./cron/registry.ts";
 import type { Env } from "./env.ts";
 
-// Extend this interface with the per-chat state your bot needs.
-export interface SessionData {
-  language: string;
-}
-
-type BotContext = Context & LazySessionFlavor<SessionData>;
+// Cloudflare ignores this class until wrangler.toml declares it (see README).
+export { ChatScheduler } from "./scheduler/chat-scheduler.ts";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
+      // Without a secret, grammY would accept updates from anyone.
+      if (!env.WEBHOOK_SECRET) {
+        throw new Error("WEBHOOK_SECRET must be set to receive updates");
+      }
+
       // Initialize the bot with the token from environment variables
       const bot = new Bot<BotContext>(env.BOT_TOKEN);
 
@@ -28,6 +30,9 @@ export default {
         }),
       );
 
+      // Only advertise reminders when their Durable Object is enabled.
+      const optionalHelp = env.CHAT_SCHEDULER ? `\n${reminderHelp}` : "";
+
       // Set up basic bot commands
       bot.command("start", async (ctx) => {
         await ctx.reply(
@@ -36,7 +41,8 @@ export default {
             "/start - Show this message\n" +
             "/ping - Ping the bot\n" +
             "/help - Show help information\n" +
-            "/language [code] - View or set the chat's language preference",
+            "/language [code] - View or set the chat's language preference" +
+            optionalHelp,
         );
       });
 
@@ -51,7 +57,8 @@ export default {
             "/start - Welcome message\n" +
             "/ping - Test if the bot is responsive\n" +
             "/help - This help message\n" +
-            "/language [code] - View or set the chat's language preference",
+            "/language [code] - View or set the chat's language preference" +
+            optionalHelp,
         );
       });
 
@@ -63,6 +70,9 @@ export default {
         await ctx.reply(`Language preference: ${session.language}`);
       });
 
+      // Example of scheduling jobs from commands, using a Durable Object.
+      bot.use(reminderCommands(env));
+
       // Handle any text message
       bot.on("message:text", async (ctx) => {
         const text = ctx.message.text;
@@ -70,7 +80,9 @@ export default {
       });
 
       // Create webhook callback for Cloudflare Workers
-      const handleUpdate = webhookCallback(bot, "cloudflare-mod");
+      const handleUpdate = webhookCallback(bot, "cloudflare-mod", {
+        secretToken: env.WEBHOOK_SECRET,
+      });
 
       // Handle the request
       return await handleUpdate(request);

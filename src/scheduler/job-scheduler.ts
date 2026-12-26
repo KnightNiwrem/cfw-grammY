@@ -13,6 +13,16 @@ const CRASH_RECOVERY_DELAY_MS = 10_000;
 // Slows down a job that reschedules itself to a time that has already passed.
 const OVERDUE_RESCHEDULE_DELAY_MS = 60_000;
 
+// Cloudflare only accepts alarms in this range. A job stored outside it would
+// make setting the alarm fail, and so block the other jobs too.
+function assertValidRunAt(runAt: number): void {
+  if (!(runAt > 0 && runAt < Date.UTC(2189, 0))) {
+    throw new PermanentJobError(
+      `runAt must be a millisecond timestamp before 2189, got ${runAt}`,
+    );
+  }
+}
+
 export interface ScheduleRequest {
   type: string;
   payload: string; // JSON
@@ -71,9 +81,7 @@ export abstract class JobScheduler extends DurableObject<Env> {
     const { type, payload, dedupeKey = null } = request;
     const job = this.findJob(type);
     if (!job) throw new Error(`No job registered for "${type}"`);
-    if (!Number.isFinite(request.runAt)) {
-      throw new RangeError("runAt must be a finite timestamp");
-    }
+    assertValidRunAt(request.runAt);
     const runAt = Math.ceil(request.runAt);
     const { sql } = this.ctx.storage;
 
@@ -208,9 +216,7 @@ export abstract class JobScheduler extends DurableObject<Env> {
         runAt: row.run_at,
         attempt: row.attempts,
         reschedule(runAt) {
-          if (!Number.isFinite(runAt)) {
-            throw new PermanentJobError("runAt must be a finite timestamp");
-          }
+          assertValidRunAt(runAt);
           runAgainAt = Math.ceil(runAt);
         },
       });

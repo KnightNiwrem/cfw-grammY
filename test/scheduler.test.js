@@ -347,7 +347,11 @@ test("dedupe keys, limits, and types are checked when scheduling", async (t) => 
   assert.equal(await stub.cancel("other", first.id), false);
 
   await assert.rejects(schedule("missing", runAt), /No job registered/);
-  await assert.rejects(schedule("other", Number.NaN), RangeError);
+  const pending = await stub.list("other");
+  for (const invalid of [Number.NaN, 0, -1, Date.UTC(2200, 0), Infinity]) {
+    await assert.rejects(schedule("other", invalid), /runAt must be/);
+  }
+  assert.deepEqual(await stub.list("other"), pending);
 });
 
 test("pending jobs survive a deploy that briefly lacks their type", async (t) => {

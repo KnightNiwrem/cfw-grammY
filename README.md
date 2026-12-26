@@ -361,7 +361,7 @@ If you never deployed with the lines uncommented, just comment them out again. O
 
 3. Run `npm run deploy`. Afterwards you can remove the `exports` entry too.
 
-The reminder tests need the exported class, so remove the example as well if you don't plan to enable it again. To remove the whole feature, also delete `src/scheduler/`, `test/scheduler.test.js`, `test/support/durable-objects.js`, and `CHAT_SCHEDULER` from `src/env.ts`.
+The reminder tests need the exported class, so remove the example as well if you don't plan to enable it again. To remove the whole feature, also delete `src/scheduler/`, `test/scheduler.test.js`, `test/support/durable-objects.js`, and both `CHAT_SCHEDULER` and the `ChatScheduler` import from `src/env.ts`.
 
 ### How jobs run
 
@@ -369,7 +369,7 @@ The reminder tests need the exported class, so remove the example as well if you
 - **Failures:** Let errors propagate. A failed job is logged and tried up to 6 times over about an hour, waiting longer each time and at least as long as Telegram's `retry_after`. Other jobs carry on in the meantime.
 - **Permanent failures:** A job is dropped immediately when Telegram rejects the request with a `4xx` error, for example because the user blocked the bot. The exceptions are `401`, `404`, and `429`, which point to a wrong token or a rate limit and are retried. Throw `PermanentJobError` from `src/scheduler/job.ts` to drop a job yourself.
 - **Several jobs due together:** Jobs of one chat run one after another, up to 10 per alarm. The rest continue in another alarm right away. This leaves each job about 5 of the 50 subrequests on the Free plan. If your jobs need more, lower `MAX_JOBS_PER_ALARM` in `src/scheduler/job-scheduler.ts`.
-- **Upgraded groups:** When a group becomes a supergroup, its chat ID changes. Pending reminders are still delivered, but can no longer be listed or cancelled.
+- **Upgraded groups:** When a group becomes a supergroup, its chat ID changes. Pending reminders are still delivered, but can no longer be listed or cancelled. New reminders are numbered from #1 again, so an ID from before the upgrade may refer to a different reminder.
 
 | Limit                                                                                                       | Free          | Paid                            |
 | ----------------------------------------------------------------------------------------------------------- | ------------- | ------------------------------- |

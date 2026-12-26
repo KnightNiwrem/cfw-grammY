@@ -77,7 +77,8 @@ export abstract class JobScheduler extends DurableObject<Env> {
     const runAt = Math.ceil(request.runAt);
     const { sql } = this.ctx.storage;
 
-    // A repeated request returns the job it already created.
+    // While a job with the same dedupeKey is pending, return it instead. Without
+    // a key this never matches, because NULL is not equal to NULL in SQL.
     const [existing] = sql
       .exec<JobRow>(
         "SELECT * FROM jobs WHERE type = ? AND dedupe_key = ?",

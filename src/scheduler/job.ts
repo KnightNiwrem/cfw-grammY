@@ -6,7 +6,7 @@ export interface JobContext {
   env: Env;
   // When the job was meant to run, in milliseconds since the Unix epoch. This
   // stays the same when a failed run is retried.
-  scheduledTime: number;
+  runAt: number;
   // Starts at 1 and increases with each retry.
   attempt: number;
   // Keeps the job and runs it again at the given time instead of completing it.
@@ -15,7 +15,7 @@ export interface JobContext {
   reschedule: (runAt: number) => void;
 }
 
-export interface AdHocJob<Payload = unknown> {
+export interface Job<Payload = unknown> {
   // Stored with every pending job, so renaming it orphans those jobs.
   type: string;
   // Most jobs of this type that one scheduler keeps at once. Default: no limit.

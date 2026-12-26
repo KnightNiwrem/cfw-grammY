@@ -70,7 +70,7 @@ export default {
         await ctx.reply(`Language preference: ${session.language}`);
       });
 
-      // Example of ad-hoc scheduled jobs using a Durable Object.
+      // Example of scheduling jobs from commands, using a Durable Object.
       bot.use(reminderCommands(env));
 
       // Handle any text message

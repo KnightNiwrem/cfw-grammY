@@ -1,5 +1,5 @@
 import { Api, GrammyError } from "grammy";
-import type { AdHocJob } from "../job.ts";
+import type { Job } from "../job.ts";
 
 export interface ReminderPayload {
   chatId: number;
@@ -8,7 +8,7 @@ export interface ReminderPayload {
   text: string;
 }
 
-export const reminder: AdHocJob<ReminderPayload> = {
+export const reminderJob: Job<ReminderPayload> = {
   type: "reminder",
   maxPending: 20,
   async run({ chatId, threadId, text }, { env }) {

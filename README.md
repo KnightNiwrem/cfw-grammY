@@ -299,14 +299,14 @@ node --import ./test/support/cloudflare-workers.js --test test/scheduler.test.js
    ```ts
    // src/scheduler/jobs/close-poll.ts
    import { Api } from "grammy";
-   import type { AdHocJob } from "../job.ts";
+   import type { Job } from "../job.ts";
 
    export interface ClosePollPayload {
      chatId: number;
      messageId: number;
    }
 
-   export const closePoll: AdHocJob<ClosePollPayload> = {
+   export const closePollJob: Job<ClosePollPayload> = {
      type: "close-poll",
      maxPending: 50,
      async run({ chatId, messageId }, { env }) {
@@ -319,7 +319,7 @@ node --import ./test/support/cloudflare-workers.js --test test/scheduler.test.js
 2. Import it in `src/scheduler/registry.ts` and add it to the list. `npm test` fails if you forget:
 
    ```ts
-   export const adHocJobs: AdHocJob[] = [reminder, closePoll];
+   export const jobs: Job[] = [reminderJob, closePollJob];
    ```
 
 3. Schedule it from a handler. `getChatScheduler` returns `undefined` while the binding is not enabled:
@@ -327,24 +327,24 @@ node --import ./test/support/cloudflare-workers.js --test test/scheduler.test.js
    ```ts
    const scheduler = getChatScheduler(env, ctx.chat.id);
    if (!scheduler) return;
-   const result = await scheduler.schedule(closePoll, {
+   const result = await scheduler.schedule(closePollJob, {
      runAt: Date.now() + 60 * 60 * 1000,
      payload: { chatId: ctx.chat.id, messageId: poll.message_id },
-     key: `update:${ctx.update.update_id}`,
+     dedupeKey: `update:${ctx.update.update_id}`,
    });
    ```
 
-   `result.ok` is `false` if the chat already has `maxPending` jobs of this type. The optional `key` makes scheduling safe to repeat: while a job with the same type and key is pending, you get that job back instead of a second one. The scheduler also has `list(closePoll)` and `cancel(closePoll, id)`.
+   `result.ok` is `false` if the chat already has `maxPending` jobs of this type. The optional `dedupeKey` makes scheduling safe to repeat: while a job with the same type and `dedupeKey` is pending, you get that job back instead of a second one. The scheduler also has `list(closePollJob)` and `cancel(closePollJob, id)`.
 
 You don't need to change `wrangler.toml` for new jobs.
 
-**Recurring jobs:** call `reschedule` from the job's context, for example `reschedule(scheduledTime + 24 * 60 * 60 * 1000)`. The job keeps its ID, so it can still be cancelled. If that time has already passed, for example after an outage, the job runs again about a minute later, once for each interval it missed. To skip missed runs instead, calculate the next time from `Date.now()`.
+**Recurring jobs:** call `reschedule` from the job's context, for example `reschedule(runAt + 24 * 60 * 60 * 1000)`. The job keeps its ID, so it can still be cancelled. If that time has already passed, for example after an outage, the job runs again about a minute later, once for each interval it missed. To skip missed runs instead, calculate the next time from `Date.now()`.
 
 **Changing a job:** pending jobs outlive deploys. Keep the `type` the same, and make sure `run` still accepts payloads saved by earlier versions.
 
 **Removing a job:** delete its file, then remove its import and list entry from `src/scheduler/registry.ts`. Pending jobs of that type fail, are retried for about an hour, and are then dropped with a log entry.
 
-**Removing the reminder example:** delete `src/commands/reminders.ts`, `src/scheduler/jobs/reminder.ts`, and `test/reminders.test.js`. Then remove `reminder` and its import from `src/scheduler/registry.ts`. In `src/index.ts`, remove `optionalHelp` and every use of `reminderCommands` and `reminderHelp`, including their import.
+**Removing the reminder example:** delete `src/commands/reminders.ts`, `src/scheduler/jobs/reminder.ts`, and `test/reminders.test.js`. Then remove `reminderJob` and its import from `src/scheduler/registry.ts`. In `src/index.ts`, remove `optionalHelp` and every use of `reminderCommands` and `reminderHelp`, including their import.
 
 ### Disable ad-hoc jobs
 
@@ -368,7 +368,7 @@ The reminder tests need the exported class, so remove the example as well if you
 - **Delivery:** Jobs run at least once. In rare cases, such as a crash just after a message was sent, a job runs again and the message is repeated. Alarms usually fire within milliseconds, but Cloudflare can delay them by up to a minute.
 - **Failures:** Let errors propagate. A failed job is logged and tried up to 6 times over about an hour, waiting longer each time and at least as long as Telegram's `retry_after`. Other jobs carry on in the meantime.
 - **Permanent failures:** A job is dropped immediately when Telegram rejects the request with a `4xx` error, for example because the user blocked the bot. The exceptions are `401`, `404`, and `429`, which point to a wrong token or a rate limit and are retried. Throw `PermanentJobError` from `src/scheduler/job.ts` to drop a job yourself.
-- **Several jobs due together:** Jobs of one chat run one after another, up to 10 per alarm. The rest continue in another alarm right away. This leaves each job about 5 of the 50 subrequests on the Free plan. If your jobs need more, lower `MAX_JOBS_PER_ALARM` in `src/scheduler/alarm-scheduler.ts`.
+- **Several jobs due together:** Jobs of one chat run one after another, up to 10 per alarm. The rest continue in another alarm right away. This leaves each job about 5 of the 50 subrequests on the Free plan. If your jobs need more, lower `MAX_JOBS_PER_ALARM` in `src/scheduler/job-scheduler.ts`.
 - **Upgraded groups:** When a group becomes a supergroup, its chat ID changes. Pending reminders are still delivered, but can no longer be listed or cancelled.
 
 | Limit                                                                                                       | Free          | Paid                            |
@@ -388,26 +388,26 @@ One reminder writes roughly 10 rows from creation to delivery, because index and
 │   ├── index.ts          # Main worker entry point and webhook bot
 │   ├── context.ts        # Session data and bot context types
 │   ├── commands/
-│   │   └── reminders.ts  # Example commands that schedule ad-hoc jobs
+│   │   └── reminders.ts  # Example commands that schedule jobs
 │   ├── cron/
 │   │   ├── dispatcher.ts # Runs the jobs that match a schedule
 │   │   ├── registry.ts   # List of scheduled jobs
 │   │   └── jobs/         # One file per scheduled job
 │   │       └── daily-reminder.ts
 │   ├── scheduler/
-│   │   ├── alarm-scheduler.ts # Durable Object that stores and runs jobs
+│   │   ├── job-scheduler.ts   # Durable Object that stores and runs jobs
 │   │   ├── chat-scheduler.ts  # Per-chat instance and its typed client
 │   │   ├── job.ts        # Types for defining jobs
-│   │   ├── registry.ts   # List of ad-hoc jobs
+│   │   ├── registry.ts   # List of jobs
 │   │   ├── retry.ts      # Retry delays and error classification
-│   │   └── jobs/         # One file per ad-hoc job
+│   │   └── jobs/         # One file per job
 │   │       └── reminder.ts
 │   └── env.ts            # Worker bindings and secrets
 ├── test/
 │   ├── cron.test.js      # Scheduled job dispatcher and registry tests
 │   ├── daily-reminder.test.js # Example job tests
 │   ├── reminders.test.js # Example reminder tests, from command to delivery
-│   ├── scheduler.test.js # Ad-hoc job scheduler tests
+│   ├── scheduler.test.js # Job scheduler tests
 │   ├── worker.test.js    # Bundled Worker webhook smoke test
 │   └── support/          # Durable Object stand-ins for Node.js
 ├── .dev.vars.example    # Local secret configuration example

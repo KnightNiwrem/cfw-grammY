@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../env.ts";
 import { PermanentJobError } from "./job.ts";
-import type { AdHocJob } from "./job.ts";
+import type { Job } from "./job.ts";
 import { isPermanentFailure, MAX_ATTEMPTS, retryDelay } from "./retry.ts";
 
 // Workers Free allows 50 subrequests per invocation, which leaves each job
@@ -17,7 +17,7 @@ export interface ScheduleRequest {
   type: string;
   payload: string; // JSON
   runAt: number;
-  key?: string;
+  dedupeKey?: string;
 }
 
 export interface PendingJob {
@@ -45,8 +45,8 @@ type JobRow = {
 //
 // Storage writes without an await between them are committed together, so each
 // change to the table is followed directly by its alarm update.
-export abstract class AlarmScheduler extends DurableObject<Env> {
-  protected abstract readonly jobs: AdHocJob[];
+export abstract class JobScheduler extends DurableObject<Env> {
+  protected abstract readonly jobs: Job[];
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -56,30 +56,34 @@ export abstract class AlarmScheduler extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS jobs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         type TEXT NOT NULL,
-        key TEXT,
+        dedupe_key TEXT,
         payload TEXT NOT NULL,
         run_at INTEGER NOT NULL,
         next_attempt_at INTEGER NOT NULL,
         attempts INTEGER NOT NULL DEFAULT 0,
-        UNIQUE (type, key)
+        UNIQUE (type, dedupe_key)
       );
       CREATE INDEX IF NOT EXISTS jobs_next_attempt_at ON jobs (next_attempt_at);
     `);
   }
 
   async schedule(request: ScheduleRequest): Promise<ScheduleResult> {
-    const { type, payload, key = null } = request;
+    const { type, payload, dedupeKey = null } = request;
     const job = this.findJob(type);
-    if (!job) throw new Error(`No ad-hoc job registered for "${type}"`);
+    if (!job) throw new Error(`No job registered for "${type}"`);
     if (!Number.isFinite(request.runAt)) {
       throw new RangeError("runAt must be a finite timestamp");
     }
     const runAt = Math.ceil(request.runAt);
     const { sql } = this.ctx.storage;
 
-    // A repeated request with the same key returns the job it already created.
+    // A repeated request returns the job it already created.
     const [existing] = sql
-      .exec<JobRow>("SELECT * FROM jobs WHERE type = ? AND key = ?", type, key)
+      .exec<JobRow>(
+        "SELECT * FROM jobs WHERE type = ? AND dedupe_key = ?",
+        type,
+        dedupeKey,
+      )
       .toArray();
     if (existing) {
       return { ok: true, id: existing.id, runAt: existing.run_at };
@@ -103,10 +107,10 @@ export abstract class AlarmScheduler extends DurableObject<Env> {
 
     const { id } = sql
       .exec<{ id: number }>(
-        `INSERT INTO jobs (type, key, payload, run_at, next_attempt_at)
+        `INSERT INTO jobs (type, dedupe_key, payload, run_at, next_attempt_at)
          VALUES (?, ?, ?, ?, ?) RETURNING id`,
         type,
-        key,
+        dedupeKey,
         payload,
         runAt,
         runAt,
@@ -196,11 +200,11 @@ export abstract class AlarmScheduler extends DurableObject<Env> {
       }
       const job = this.findJob(row.type);
       // Retried like other errors, so pending jobs survive a brief rollback.
-      if (!job) throw new Error(`No ad-hoc job registered for "${row.type}"`);
+      if (!job) throw new Error(`No job registered for "${row.type}"`);
       await job.run(JSON.parse(row.payload), {
         id: row.id,
         env: this.env,
-        scheduledTime: row.run_at,
+        runAt: row.run_at,
         attempt: row.attempts,
         reschedule(runAt) {
           if (!Number.isFinite(runAt)) {
@@ -210,7 +214,7 @@ export abstract class AlarmScheduler extends DurableObject<Env> {
         },
       });
     } catch (error) {
-      const name = `Ad-hoc job "${row.type}" #${row.id}`;
+      const name = `Job "${row.type}" #${row.id}`;
       if (row.attempts >= MAX_ATTEMPTS || isPermanentFailure(error)) {
         console.error(
           `${name} dropped after attempt ${row.attempts}/${MAX_ATTEMPTS}:`,
@@ -260,7 +264,7 @@ export abstract class AlarmScheduler extends DurableObject<Env> {
     }
   }
 
-  private findJob(type: string): AdHocJob | undefined {
+  private findJob(type: string): Job | undefined {
     return this.jobs.find((job) => job.type === type);
   }
 }

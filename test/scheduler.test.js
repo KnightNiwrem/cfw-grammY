@@ -5,11 +5,11 @@ import { test } from "node:test";
 import { GrammyError, HttpError } from "grammy";
 import { unstable_readConfig } from "wrangler";
 import {
-  AlarmScheduler,
+  JobScheduler,
   MAX_JOBS_PER_ALARM,
-} from "../src/scheduler/alarm-scheduler.ts";
+} from "../src/scheduler/job-scheduler.ts";
 import { PermanentJobError } from "../src/scheduler/job.ts";
-import { adHocJobs } from "../src/scheduler/registry.ts";
+import { jobs } from "../src/scheduler/registry.ts";
 import {
   isPermanentFailure,
   MAX_ATTEMPTS,
@@ -30,7 +30,7 @@ function telegramError(error_code, parameters) {
 }
 
 function schedulerClass(jobs) {
-  return class extends AlarmScheduler {
+  return class extends JobScheduler {
     jobs = jobs;
   };
 }
@@ -60,8 +60,8 @@ test("the alarm tracks the earliest pending job", async (t) => {
   const runs = [];
   const job = {
     type: "job",
-    async run(payload, { id, attempt, scheduledTime }) {
-      runs.push({ payload, id, attempt, scheduledTime });
+    async run(payload, { id, attempt, runAt }) {
+      runs.push({ payload, id, attempt, runAt });
     },
   };
   const { stub, schedule, alarmTime, fireNext } = setup(t, [job]);
@@ -82,7 +82,7 @@ test("the alarm tracks the earliest pending job", async (t) => {
 
   await fireNext();
   assert.deepEqual(runs, [
-    { payload: { n: 3 }, id: 3, attempt: 1, scheduledTime: middle },
+    { payload: { n: 3 }, id: 3, attempt: 1, runAt: middle },
   ]);
   assert.equal(alarmTime(), late);
   await fireNext();
@@ -253,9 +253,9 @@ test("a job can reschedule itself until it is cancelled", async (t) => {
   let cancelDuringRun = false;
   const job = {
     type: "daily",
-    async run(_payload, { id, attempt, scheduledTime, reschedule }) {
+    async run(_payload, { id, attempt, runAt, reschedule }) {
       attempts.push(attempt);
-      reschedule(scheduledTime + DAY_MS);
+      reschedule(runAt + DAY_MS);
       if (attempts.length === 2) throw new Error("fails after rescheduling");
       if (cancelDuringRun) await stub.cancel("daily", id);
     },
@@ -284,9 +284,9 @@ test("rescheduling to a time that has passed does not cause a busy loop", async 
   let runs = 0;
   const job = {
     type: "daily",
-    async run(_payload, { scheduledTime, reschedule }) {
+    async run(_payload, { runAt, reschedule }) {
       runs++;
-      reschedule(scheduledTime + DAY_MS);
+      reschedule(runAt + DAY_MS);
     },
   };
   const { stub, schedule, alarmTime, fireNext } = setup(t, [job]);
@@ -319,7 +319,7 @@ test("jobs scheduled while an alarm is running are not lost", async (t) => {
   assert.equal(alarmTime(), Date.now() + 5000);
 });
 
-test("keys, limits, and types are checked when scheduling", async (t) => {
+test("dedupe keys, limits, and types are checked when scheduling", async (t) => {
   const jobs = [
     { type: "limited", maxPending: 2, async run() {} },
     { type: "other", async run() {} },
@@ -327,23 +327,26 @@ test("keys, limits, and types are checked when scheduling", async (t) => {
   const { stub, schedule } = setup(t, jobs);
   const runAt = Date.now() + 1000;
 
-  const first = await schedule("limited", runAt, { key: "a" });
-  await schedule("limited", runAt, { key: "b" });
-  const rejected = await schedule("limited", runAt, { key: "c" });
+  const first = await schedule("limited", runAt, { dedupeKey: "a" });
+  await schedule("limited", runAt, { dedupeKey: "b" });
+  const rejected = await schedule("limited", runAt, { dedupeKey: "c" });
   assert.deepEqual(rejected, {
     ok: false,
     reason: "limit-reached",
     maxPending: 2,
   });
   // A repeat still succeeds at the limit, and keeps the original time.
-  assert.deepEqual(await schedule("limited", runAt + 9, { key: "a" }), first);
+  assert.deepEqual(
+    await schedule("limited", runAt + 9, { dedupeKey: "a" }),
+    first,
+  );
   assert.equal((await stub.list("limited")).length, 2);
 
   // Other types have their own keys, limits, and lists.
-  assert.equal((await schedule("other", runAt, { key: "a" })).ok, true);
+  assert.equal((await schedule("other", runAt, { dedupeKey: "a" })).ok, true);
   assert.equal(await stub.cancel("other", first.id), false);
 
-  await assert.rejects(schedule("missing", runAt), /No ad-hoc job registered/);
+  await assert.rejects(schedule("missing", runAt), /No job registered/);
   await assert.rejects(schedule("other", Number.NaN), RangeError);
 });
 
@@ -389,15 +392,15 @@ test("every job in src/scheduler/jobs/ is registered", async () => {
     for (const [name, value] of Object.entries(module)) {
       const isJob = value?.type && typeof value.run === "function";
       assert.ok(
-        !isJob || adHocJobs.includes(value),
+        !isJob || jobs.includes(value),
         `Add ${name} from ${file} to src/scheduler/registry.ts`,
       );
     }
   }
 });
 
-test("registered ad-hoc jobs have unique types", () => {
-  const types = adHocJobs.map((job) => job.type);
+test("registered jobs have unique types", () => {
+  const types = jobs.map((job) => job.type);
   assert.deepEqual(types, [...new Set(types)]);
 });
 

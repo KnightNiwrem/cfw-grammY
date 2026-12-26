@@ -2,7 +2,7 @@ import { Composer } from "grammy";
 import type { BotContext } from "../context.ts";
 import type { Env } from "../env.ts";
 import { getChatScheduler } from "../scheduler/chat-scheduler.ts";
-import { reminder } from "../scheduler/jobs/reminder.ts";
+import { reminderJob } from "../scheduler/jobs/reminder.ts";
 
 const MINUTE_MS = 60_000;
 const UNIT_MS: Record<string, number> = {
@@ -73,7 +73,7 @@ export function reminderCommands(env: Env): Composer<BotContext> {
       );
     }
 
-    const result = await scheduler.schedule(reminder, {
+    const result = await scheduler.schedule(reminderJob, {
       runAt: Date.now() + parsed.delay,
       payload: {
         chatId: ctx.chat.id,
@@ -83,9 +83,9 @@ export function reminderCommands(env: Env): Composer<BotContext> {
         text: parsed.text,
       },
       // Telegram repeats an update if the webhook fails, for example when the
-      // reply below does. While this reminder is pending, the key prevents a
+      // reply below does. While this reminder is pending, dedupeKey prevents a
       // second one.
-      key: `update:${ctx.update.update_id}`,
+      dedupeKey: `update:${ctx.update.update_id}`,
     });
     if (!result.ok) {
       return ctx.reply(
@@ -103,7 +103,7 @@ export function reminderCommands(env: Env): Composer<BotContext> {
     const scheduler = getChatScheduler(env, ctx.chat.id);
     if (!scheduler) return ctx.reply(NOT_ENABLED);
 
-    const pending = await scheduler.list(reminder);
+    const pending = await scheduler.list(reminderJob);
     if (pending.length === 0) return ctx.reply("No pending reminders.");
     const lines = pending.map(
       ({ id, runAt, payload }) =>
@@ -121,7 +121,7 @@ export function reminderCommands(env: Env): Composer<BotContext> {
       return ctx.reply("Usage: /cancel <id>. Find IDs with /reminders.");
     }
     const id = Number(match[1]);
-    const cancelled = await scheduler.cancel(reminder, id);
+    const cancelled = await scheduler.cancel(reminderJob, id);
     return ctx.reply(
       cancelled
         ? `Reminder #${id} cancelled.`
